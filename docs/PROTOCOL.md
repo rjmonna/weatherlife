@@ -208,7 +208,35 @@ hook `usbdeviceread`, and its captured write stacks omit the high-level caller;
 these writes cannot be classified as registration or weather payloads from
 this trace alone.
 
-Because this trace attached to already-running processes, it does not contain
+### REGI button capture (2026-11-27)
+
+`traces/regi-press-trace.jsonl` (passive attach) shows the physical REGI press
+makes `usbwr.exe` issue one write-control `00 55 53 42 43 00 10 02 00` plus the
+data frame `00 10 14 10 10 10 10 10 10 1c 1d 10 17 1a 14 16 10`. A read-only
+poll (`scripts/poll_hid.py`) then briefly returned the frame's tail
+(`00 1c 1d 10 17 1a 14 16 10`, nibbles `cd07a460`), identical on two presses.
+All app reads before and after stayed idle (all `0x10`); no `0, 9, id` ack was
+seen.
+
+CRC check (`xor` of table[(cell[2i]<<4)|cell[2i+1]] for i=0..6, as in
+`build_registration_frame`): the new frame's trailing cells `6 0` equal 0x60, and
+the earlier frame's `5 f` equal 0x5f. Both frames therefore carry a valid
+checksum. Cell 1 is `4` in both, which matches the periodic control frame
+(`usbwr.exe`, idle-readback prefix with `cell[1] |= 4`) documented in
+`docs/REVERSE_ENGINEERING.md`, not the registration frame (cell 1 = `8`, sent
+by `weather.exe`). Nibble cells (payload, masked):
+
+| capture | cells 0..13 | CRC |
+| --- | --- | --- |
+| earlier | `0 4 0 0 0 0 0 0 4 0 0 0 0 6` | `5f` |
+| REGI | `0 4 0 0 0 0 0 0 c d 0 7 a 4` | `60` |
+
+So REGI makes `usbwr.exe` send its periodic control frame. The variable cells
+8..13 differ per capture; their meaning (possibly time-derived) is unconfirmed.
+This does not contradict the offline registration generator, which models the
+cell-1 = `8` frame only.
+
+Because both traces attached to already-running processes, they do not contain
 the earlier `usbdeviceread` entry or `GetProcAddress` export-resolution events.
 
 ## Weather serializer evidence
