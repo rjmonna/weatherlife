@@ -2252,3 +2252,108 @@ topological port and continued cycling during a five-second passive sample.
 In a subsequent three-minute passive observation it never remained configured
 with both interfaces bound for 20 consecutive seconds. The monitor recorded
 231 sampled state transitions; it sent no HID reports.
+
+## Linux/Wine Launch Follow-up (2026-11-18)
+
+The mounted Windows installation was inspected read-only. The target files are
+32-bit x86 PE executables and libraries. These SHA-256 values identify the
+specific mounted build:
+
+| File | SHA-256 |
+| --- | --- |
+| `weather.exe` | `b2ba1421cc129591addeaef735f4822f1032d85d4a7f590c6c760b245bdde39a` |
+| `usbwr.exe` | `c3578170c9e6db721cc7ecfb7c2d411f891d48c4f1422fe2f9e6c5d61509b933` |
+| `usbwr.dll` | `6cbbdc5d3018c26c14054923bf5f2267f7f143b388aeb66a21c4e87ce76fac8c` |
+| `onlywell.dll` | `5a0643db3d837b8589eff8e3212763c272eb38df4512a10a37f14031a6289e68` |
+
+Dependency inspection confirms that `weather.exe` imports WinINet, while
+`onlywell.dll` imports SetupAPI, HID, MFC42, and MSVCRT. The mounted Windows
+volume has these 32-bit system DLLs under `Windows/SysWOW64`; that does not
+mean a Wine prefix has been configured to use that Windows installation.
+`usbwr.exe` loads `onlywell.dll` dynamically, so a UI-only start and a device
+helper start must be treated as separate launch stages.
+
+The mounted volume is read-only and the install contains `device.dat`,
+`reg.dat`, and `weather.dat`. Their contents were not read or copied. If the
+application expects to update files beside its executables, launching directly
+from this mount can fail partially; a future attempt should use a scratch copy
+of the binaries and UI assets, without carrying over those per-install data
+files.
+
+Wine 10 x64 is installed, but `wine32:i386` is not. A `WINEARCH=win32` prefix
+is rejected by this Wine configuration as unsupported in WoW64 mode. The
+latest bounded `WINEARCH=win64` attempt used a scratch copy without the
+per-install data files, a network namespace, and a private `/dev`. Wine
+started its built-in services and `explorer.exe`, but logged
+`nodrv_CreateWindow`/display-driver errors. The trace contained no load of
+`weather.exe` or `usbwr.exe`; it ended at the 20-second timeout (exit 124).
+Thus this attempt reached Wine prefix initialization, not the Weather-Life
+program. It did not test PE32 loading, the app's imports, or its UI startup.
+
+After exposing only the Wayland socket and using a fresh scratch prefix, Wine
+started `weather.exe` in experimental WoW64 mode but failed before executing
+the app: it could not load
+`C:\windows\syswow64\ntdll.dll` (`c0000135`) and exited with status 1. This is
+the concrete 32-bit runtime failure; `wine32:i386` is absent and is the next
+dependency to install. Do not copy the host Windows `SysWOW64` DLLs into the
+Wine prefix; it needs Wine's own 32-bit `ntdll`.
+
+The private `/dev` and network namespace in that latest attempt prevented
+access to host USB devices and external services. Earlier attempts did not
+hide `/dev`, so only the latest attempt has that isolation guarantee. No
+Weather-Life UI action, registration result, or HID trace was captured, and no
+guessed packets were sent.
+
+`Xvfb` is not installed. The latest attempt used only the session's Wayland
+socket, not the host X11 socket; it reached the PE32 loader but still failed
+before the UI appeared. After installing Wine's 32-bit runtime, retry with a
+fresh prefix and the same network/device isolation. Confirm that
+`weather.exe` loads before interpreting any later UI or helper errors.
+
+The `wine32:i386` package candidate is available, but installation requires an
+interactive administrator password that this session cannot provide. Its
+absence directly matches the missing Wine `syswow64\ntdll.dll` in the PE32
+loader attempt. The original app's code has still not run, so its runtime
+launch remains unverified.
+
+An attempted package install failed because `libabsl20260526` is marked
+`Multi-Arch: same`, but APT currently offers amd64 version
+`20260526.0-2+b1` and i386 version `20260526.0-2`. A simulation of installing
+the i386 package alone proposed removing the installed amd64 package and
+multiple dependent applications. Do not force that transaction. Refresh APT
+metadata and recheck both architecture candidates; if their versions still do
+not match, use a repository state that supplies matching builds or wait for
+the i386 build to catch up.
+
+After `apt-get update`, the mismatch persisted. At that time the host
+identified as Debian forky, but `/etc/apt/sources.list.d/debian.sources`
+enabled both `testing` (then forky) and `trixie`, including both suites'
+proposed updates. `debian-backports.sources` also enabled `testing-backports` and
+`trixie-backports`. There are no APT preferences or `APT::Default-Release`
+setting, so the main suites have equal priority (500) and APT can select
+packages across releases. This explains Wine being offered from trixie while
+its dependencies are selected from testing.
+
+The specific Abseil mismatch also exists within testing: amd64 is
+`20260526.0-2+b1` while i386 is `20260526.0-2`. Therefore, removing the
+trixie source alone is not demonstrated to fix this `Multi-Arch: same`
+conflict. Both `amd64` and `i386` are enabled architectures. The Microsoft
+Ubuntu Jammy repository's skipped i386 index is informational and unrelated.
+A simulation targeting trixie also failed on an incompatible
+`libzvbi-common:i386` dependency. Do not edit the host sources or force a
+transaction until a coherent suite and matching multiarch candidates are
+available.
+
+After changing the Debian sources to Forky and Forky security, APT still
+offered different Abseil versions for amd64 and i386, and `wine32:i386` was
+unavailable. The Debian Wine tracker reports that Wine was removed from
+testing on 2026-03-24 and its return was blocked as of 2026-11-18; this is
+not a missing architecture setting. The existing Wine packages remain
+installed but their versions are no longer available from the enabled Debian
+sources. The host has Docker available, which may permit an isolated Wine
+environment without mixing Debian releases on the host; this approach has
+not yet been tested and must retain the network and device isolation above.
+The Docker data root was on the nearly full host root filesystem, with about
+970 MiB available. Debian's Trixie `libwine` packages alone list installed
+sizes of about 725 MiB for amd64 and 609 MiB for i386, excluding dependencies,
+image layers, and a Wine prefix. No image was built under those conditions.

@@ -52,6 +52,39 @@ source range is all displayed simultaneously, rotated, or partially unused.
 The existing `WEATHER_FRAME_FORECAST_DAYS` value of five means today plus four
 forecast entries in the replacement data model; it is not a protocol proof.
 
+### Best-fit host data-to-display model
+
+The decompiled sender and parsed legacy record order support a stronger
+*host-data* mapping that is consistent with the reported current conditions
+plus five days ahead:
+
+| Likely display content | Native response | Source data and confidence |
+| --- | --- | --- |
+| Current/today panel | selector 6 | Starts at `DAY1`. It packs `TEMPH`, a calculated current-like temperature, a 7-bit morning icon index, and wind/weather-related fields. This is a static sender-side mapping; the exact LCD slot and meaning of every field are unverified. |
+| First forecast day after `DAY1` | selectors 8 and 9 | `DAY2`, split across two 128-bit segments. |
+| Next forecast day | selectors 10 and 11 | `DAY3`, split across two segments. |
+| Next forecast day | selectors 12 and 13 | `DAY4`, split across two segments. |
+| Next forecast day | selectors 14 and 15 | `DAY5`, split across two segments. |
+| Fifth forecast day after `DAY1` | selectors 16 and 17 | `DAY6`, split across two segments. |
+
+This makes the user's recollection plausible: `DAY1` can provide today's
+high/current-like value, followed by five later daily blocks (`DAY2`–`DAY6`).
+The paired later-day segments carry high/low temperatures, morning/afternoon/
+night icon indices, wind and direction/humidity fields, plus sunrise/sunset,
+precipitation, rainfall, sunshine, UV and dew-point fields. The first selector
+of each pair carries the daytime block; the second carries the night and
+additional daily details.
+
+This is not yet a decoded LCD layout. The original host binaries serialize
+these fields and pass them to the HID driver; they contain no LCD controller
+commands, segment map, or mapping from a weather/icon index to physical glass
+segments. No actual type-6 request/response exchange or visually observed
+controlled update is available. The separate current-condition group and the
+meaning of the 40-bit response-derived prefix also remain unresolved. Thus we
+can identify likely data presented for each day, but cannot yet prove which
+digits/icons light, their exact positions, or whether the reported five days
+are simultaneously shown.
+
 ### Read-only device probe (2026-11-07)
 
 On Linux, `weather-life-discover --read-once` found and opened the Tenx HID
@@ -83,6 +116,32 @@ USB/HID. This is a credible runtime hypothesis for a multi-selector update:
 segments. It is not yet a byte-level capture of that complete sequence, and it
 does not resolve whether the native Day1--Day6 source capacity includes one
 non-visible or rotated day.
+
+### Current read-only hardware check (2026-12-04)
+
+With the Tenx device connected on Linux, `builddir/weather-life-discover
+--read-once` opened `/dev/hidraw2` and returned exactly sixteen `0x10` cells.
+The Tenx USB device and both hidraw nodes remained present immediately after
+the poll. This re-confirms the current Linux open/read path and idle response
+only; no registration, timestamp, or weather payload was sent, and no display
+acceptance was tested.
+
+### Current timestamp-response test (2026-12-04)
+
+The guarded `--send-current-timestamp-once` path first required an all-`0x10`
+baseline, sent one native 64-bit timestamp/control segment built from the
+current local time, and read back:
+
+```text
+10 1b 18 10 10 10 10 11 13 10 19 14 19 12 19 16
+```
+
+An independent `--read-once` immediately afterward returned sixteen `0x10`
+cells. This is a fresh, directly observed transient read-response state
+associated with a confirmed timestamp write, followed by idle on the next
+poll. It does not prove that the device accepted or stored the timestamp, and
+neither this result nor prior similar responses establishes LCD rendering.
+No weather or registration payload was sent.
 
 ### Linux descriptor and ENODEV findings (2026-11-11)
 
