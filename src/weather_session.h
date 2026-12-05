@@ -59,6 +59,10 @@ bool weather_session_build_timestamp_frame(
 
 void weather_session_state_init(WeatherSessionState* state);
 
+// Validate a complete nibble-cell readback and return its outer request type.
+bool weather_session_read_type(const uint8_t* response, size_t length,
+                               uint8_t* request_type);
+
 // Consume one CAL_USB_READ outcome. The caller performs any returned action;
 // after recovery, the next successful read requests an init-frame resend.
 WeatherSessionAction weather_session_on_read(WeatherSessionState* state,

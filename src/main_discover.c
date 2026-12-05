@@ -34,14 +34,19 @@
     #define SLEEP(ms) sleep_ms(ms)
 #endif
 
-static void print_read_response(const char* label, const uint8_t* response,
+static bool print_read_response(const char* label, const uint8_t* response,
                                 int response_length)
 {
-    printf("%s (%d bytes):", label, response_length);
-    for (int i = 0; i < response_length; i++) {
-        printf(" %02x", response[i]);
+    uint8_t request_type;
+    if (response_length < 0 ||
+        !weather_session_read_type(response, (size_t)response_length,
+                                   &request_type)) {
+        fprintf(stderr, "[-] %s: invalid response cells; readback redacted\n", label);
+        return false;
     }
-    printf("\n");
+    printf("%s: %d valid cells, outer type %u; readback redacted\n",
+           label, response_length, request_type);
+    return true;
 }
 
 static bool parse_payload_hex(const char* text, uint8_t payload[WEATHER_FRAME_SIZE])
@@ -166,8 +171,9 @@ static bool parse_positive_seconds(const char* text, int* seconds)
 // separate formats.
 // Mirrors usbwr.exe startup: repeat the registration frame every 100 ms until
 // the readback echoes the id, then send the 64-bit init frame whose 8-bit field
-// is the last two hex digits of the reg.dat code ("c48eb" -> 0xeb) and whose
-// session flag starts at 1.
+// is the last two hex digits of the reg.dat code ("c48eb" -> 0xeb). The
+// original's session flag starts at 1 but can change with device.dat; this
+// bounded registration path uses the startup value.
 static bool run_registration_and_init(USBBackend* backend, USBDevice* device,
                                       const char* reg_code)
 {
@@ -293,8 +299,7 @@ static bool send_current_timestamp_once(USBBackend* backend, USBDevice* device)
         fprintf(stderr, "[-] Follow-up read failed after timestamp write\n");
         return false;
     }
-    print_read_response("Readback after timestamp", response, response_length);
-    return true;
+    return print_read_response("Readback after timestamp", response, response_length);
 }
 
 static bool run_listen_and_answer(USBBackend* backend, USBDevice* device,
@@ -594,9 +599,12 @@ int main(int argc, char* argv[])
         if (probe_registration_once) {
             printf("Response before registration: %d bytes (redacted)\n",
                    response_length);
-        } else {
-            print_read_response("Response before write", response,
-                                response_length);
+        } else if (!print_read_response("Response before write", response,
+                                        response_length)) {
+            fprintf(stderr, "[-] No payload sent\n");
+            usb_close(&device);
+            backend->free_device_list(devices);
+            return 1;
         }
 
         uint8_t payload[WEATHER_FRAME_SIZE];
@@ -638,9 +646,11 @@ int main(int argc, char* argv[])
             } else {
                 printf("Registration acknowledgment: response too short\n");
             }
-        } else {
-            print_read_response("Response after write", response,
-                                response_length);
+        } else if (!print_read_response("Response after write", response,
+                                        response_length)) {
+            usb_close(&device);
+            backend->free_device_list(devices);
+            return 1;
         }
 
         usb_close(&device);
@@ -654,11 +664,7 @@ int main(int argc, char* argv[])
         bool read_ok = backend->read_data(&device, response,
                                           sizeof(response), &response_length);
         if (read_ok) {
-            printf("Read response (%d bytes):", response_length);
-            for (int i = 0; i < response_length; i++) {
-                printf(" %02x", response[i]);
-            }
-            printf("\n");
+            read_ok = print_read_response("Read response", response, response_length);
         } else {
             fprintf(stderr, "[-] Confirmed read poll failed\n");
         }

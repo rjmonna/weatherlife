@@ -93,6 +93,17 @@ void weather_session_state_init(WeatherSessionState* state)
     state->reinitialize_after_recovery = false;
 }
 
+bool weather_session_read_type(const uint8_t* response, size_t length,
+                               uint8_t* request_type)
+{
+    if (!response || !request_type || length != WEATHER_FRAME_SIZE) return false;
+    for (size_t i = 0; i < length; i++) {
+        if ((response[i] & 0xf0) != 0x10) return false;
+    }
+    *request_type = response[1] & 0x0f;
+    return true;
+}
+
 WeatherSessionAction weather_session_on_read(WeatherSessionState* state,
                                              bool read_succeeded)
 {

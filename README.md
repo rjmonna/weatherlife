@@ -87,6 +87,8 @@ sudo ./weather-life-discover
 
 Run `./weather-life-discover --help` to list options without accessing the
 device. Running it with no option performs the default device diagnostic.
+`--read-once` issues one confirmed read and reports the outer request type
+without printing the raw device response; malformed responses fail explicitly.
 `--send-current-timestamp-once` sends one confirmed timestamp/control frame
 only when the device's current readback is idle; it may update the dongle's
 stored time, but does not send weather data.
@@ -154,9 +156,13 @@ counts, distinct 17-byte reports, and whether a non-default registration echo
 was observed. In the captured run, 19 writes succeeded but all 6,624 feature
 poll responses remained all-`0x10`, so registration did not complete.
 
-Registration-frame generation remains offline-only. The native discoverer
-refuses to replay registration until the `onlywell.dll` transport framing and
-response path are proven.
+The Python registration-frame generator is offline-only. The native
+discoverer's `--probe-registration-once` actively sends a generated
+registration frame; supplying a registration code to `--serve-weather` also
+sends registration, initialization, and timestamp frames. These operations
+do not establish that weather is displayed. Avoid running a separate active
+probe concurrently with the original helper: its read command and feature
+response share the same device transport.
 
 ### Tenx HID experiments
 

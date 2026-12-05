@@ -723,6 +723,25 @@ static int test_weather_session(void)
     };
     WeatherSessionState state;
 
+    memset(response, 0x10, sizeof(response));
+    {
+        uint8_t type = 0xff;
+        ASSERT_TRUE(weather_session_read_type(response, sizeof(response), &type));
+        ASSERT_INT(0, type);
+        response[1] = 0x16;
+        response[2] = 0x1a;
+        ASSERT_TRUE(weather_session_read_type(response, sizeof(response), &type));
+        ASSERT_INT(6, type);
+        response[15] = 0x00;
+        type = 0xff;
+        ASSERT_TRUE(!weather_session_read_type(response, sizeof(response), &type));
+        ASSERT_INT(0xff, type);
+        response[15] = 0x10;
+        ASSERT_TRUE(!weather_session_read_type(response, sizeof(response) - 1, &type));
+        ASSERT_TRUE(!weather_session_read_type(NULL, sizeof(response), &type));
+        ASSERT_TRUE(!weather_session_read_type(response, sizeof(response), NULL));
+    }
+
     ASSERT_TRUE(weather_session_build_init_frame(0xa5, true, init_frame));
     ASSERT_INT(0x10, init_frame[0]);
     ASSERT_INT(0x1a, init_frame[1]);

@@ -885,6 +885,17 @@ and `FUN_0040b7c0` returns the record-data pointer at `+4`. Only `TEMPH` is
 present as a useful embedded key string. The remaining keys are loaded or
 constructed at runtime, so static string search cannot complete the mapping.
 
+### Legacy Key Lookup Is Substring-Based (2026-11-27)
+
+Disassembly of `FUN_004128a0` shows it scans each supplied line for the key
+as a byte-for-byte substring; it does not require the key to begin at the
+record name or check a delimiter after the match. The parser in
+`FUN_00412fb0` treats a nonzero return as a match and parses that same line.
+Consequently, a malformed line or a value containing a searched key could
+be mistaken for that record. This describes the installed host parser, not
+the intended legacy file grammar; the replacement parser should continue to
+match complete record keys.
+
 This proves the non-clock dispatch and dynamic grouping mechanism. Selector
 6's field names, widths, and logical bit offsets are mapped below. Other
 selector families and the semantic meaning of the 40-bit prefix remain
@@ -1866,7 +1877,7 @@ In `FUN_00401400` the readback is decoded into a second buffer (`0x004010c3`, 16
 
 ### Gate Trace and 180 s Serve Run (2026-10-18)
 
-- Static: the `[ebp-0xa44]`-adjacent gate `[ebp-0xa44]`/`0xfffff5bc` is the `LoadLibrary`-style handle for the DLL named at `0x4470a8` (retried with `Sleep` until non-null), so it is trivially true at runtime. The only data-dependent gate before the type switch is decoded cell 1 != 0, i.e. the request must originate from the dongle firmware; there is no host-side condition left to satisfy. `device.dat` (`0x447224`) is only watched for mtime changes that trigger the periodic control frame.
+- Static: the `[ebp-0xa44]`-adjacent gate `[ebp-0xa44]`/`0xfffff5bc` is the `LoadLibrary`-style handle for the DLL named at `0x4470a8` (retried with `Sleep` until non-null). Decoded cell 1 must be nonzero before the type switch. This does not exclude gates inside individual handlers: the later "Device Configuration and Type-1 Gate" section documents one driven by `device.dat`.
 - Hardware (registered, init sent, no weather writes): over 180 s the dongle went idle -> `10 1b 18 10 18 10 10 10 10 10 10 10 10 10 18 1a` (cell 1 = `0x0b`) -> idle repeatedly, four times, with the identical readback each time. With no host write between them, `0x0b` is therefore a dongle-originated periodic state, not a write acknowledgment as previously assumed. The original ignores it. No type 1/6/8 appeared.
 
 ### Periodic 64-Bit Frame Decoded as Mode + UPD Timestamp (2026-10-18)
@@ -2252,3 +2263,99 @@ topological port and continued cycling during a five-second passive sample.
 In a subsequent three-minute passive observation it never remained configured
 with both interfaces bound for 20 consecutive seconds. The monitor recorded
 231 sampled state transitions; it sent no HID reports.
+
+## Passive Windows Helper Observation (2026-11-27)
+
+With the original `usbwr.exe` running on Windows, a 12-second Frida observer
+counted `HidD_GetFeature` returns without retaining report contents. It saw
+86 successful 17-byte reports whose 16 data cells all had high nibble `1`:
+28 had outer type 0 and 58 had outer type 11. There were no failed reads,
+invalid-cell reports, other report lengths, or type 1, 6, or 8 reports in
+this interval. Both Tenx HID interfaces remained in Windows device status
+`OK` immediately afterward.
+
+A separate eight-second observation counted 57 successful `WriteFile`
+calls with the confirmed nine-byte read-control header and 57 successful
+17-byte `HidD_GetFeature` calls, with no failures in either count. The
+counts corroborate that the original helper is issuing read transactions;
+the observer did not individually correlate each pair of calls.
+
+The serializer dispatch at `0x00404f9a..0x00404fbd` branches only for outer
+types 1, 6, and 8; type 11 has no dedicated handler and goes to the common
+tail. This observation does not establish what type 11 means, exclude a
+later request, or show weather data being rendered. The observer did not
+issue its own device commands or capture registration or location data.
+
+## Device Configuration and Type-1 Gate (2026-11-27)
+
+Offline disassembly of the installed `usbwr.exe` (SHA-256
+`c3578170c9e6db721cc7ecfb7c2d411f891d48c4f1422fe2f9e6c5d61509b933`)
+shows that `device.dat` does more than trigger a periodic update:
+
+- The byte at `[ebp-0x718]` starts at 1 (`0x401a0f`) and supplies the
+  one-bit session field in the initialization frame (`0x403a02..0x403a2f`).
+  The replacement's bounded registration path currently uses the startup
+  value 1; its frame builder accepts either value.
+- On the outer type-1 path, if that byte is zero, the host reads the first
+  line of `device.dat` and extracts the token after `=`. If the token is
+  `ON`, it sets the byte to 1, resets the minute counter, and schedules an
+  initialization frame (`0x4053f4..0x4054e3`). If the byte remains zero, it
+  skips the type-1 exchange and enters the common error-frame tail
+  (`0x4054ea..0x4054fc`, `0x4091a9`).
+- The minute-change path increments a counter and, when it exceeds 30,
+  rereads that first line (`0x403b49..0x403ccd`). Unless the token after
+  `;` is `TEST`, it clears the byte; if the token after `=` is `ON`, it also
+  calls `FUN_0040ee90(0, ...)`, whose file-writing path uses the literal
+  `device=off` (`0x403ce7..0x403d2c`, `0x40f185..0x40f1b5`). This is
+  conditional on the counter and file operations, not a guaranteed
+  31-minute timeout. A detected file change with token `ON` can also set the
+  byte and reset the counter (`0x403f9a..0x404111`).
+
+The token helper at `0x40c860` uppercases the line, finds the requested
+delimiter, then copies the next contiguous A-Z run; it does not validate the
+key name. For example, an ordinary first line `device=ON` yields `ON` after
+`=` and an empty token after `;`. These are static host-code findings, not
+proof that a physical device generates type 1, that type 6 has the same
+gate, or that any frame is accepted or displayed. No device I/O was
+performed for this analysis.
+
+## Single Windows Read Probe (2026-11-27)
+
+Two confirmed read transactions were issued while the original helper was
+running, one before and one after the command update. Each returned 16 valid
+nibble cells with outer type 0 (idle); both Tenx HID interfaces remained
+healthy immediately afterward. The original processes were responsive after
+the first read. No registration, timestamp, or weather payload was sent.
+Raw cells were not retained.
+
+The `--read-once` command now validates the complete response and reports
+only its outer type, rather than printing cells that may contain a device ID.
+This single idle read does not establish weather or LCD behavior.
+
+## Additional Windows Read Probe (2026-11-27)
+
+Another confirmed read returned 16 valid cells with outer type 0. An
+instrumented attempt to observe the running helper's internal session flag
+did not complete and was stopped; it produced no flag result. A subsequent
+passive observation saw the original helper complete a feature read, and
+both HID interfaces remained in status `OK`. The direct read was made while
+the original helper was active, so its shared transport could have been
+interrupted; future active probes should not overlap the original helper.
+No weather, timestamp, or registration payload was sent by this probe.
+
+## Original Helper Timestamp Writes (2026-11-27)
+
+With the original Windows helper running, a passive observer detected two
+separate `CAL_USB_WRITE` calls from the previously identified periodic
+timestamp call sites (`0x404b89` and `0x404eef`). For each call, the
+underlying 9-byte control and 17-byte payload `WriteFile` calls returned
+success. After the second call, five seconds of observation yielded 11 idle
+and 26 type-11 responses, with no failed or invalid feature reads and no
+type-1, type-6, or type-8 request. Both HID interfaces remained `OK`, and
+the original processes remained responsive.
+
+The observer did not retain report contents, send commands, or inspect the
+display. Successful writes do not establish device acceptance or visible
+rendering. These periodic control frames carry the update timestamp, not
+weather data; the weather response path still requires a genuine request
+and a proven device-ID/city association.
