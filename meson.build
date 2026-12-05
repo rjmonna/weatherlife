@@ -68,6 +68,36 @@ weather_discover = executable(
   install: true
 )
 
+# Device write tester
+test_device_write = executable(
+  'test-device-write',
+  'test_device_write.c',
+  include_directories: incdir,
+  link_with: usb_lib,
+  dependencies: platform_libs,
+  install: false
+)
+
+# Weather sender tester
+test_weather_send = executable(
+  'test-weather-send',
+  'test_weather_send.c',
+  include_directories: incdir,
+  link_with: usb_lib,
+  dependencies: platform_libs,
+  install: false
+)
+
+# Full protocol tester
+test_full_protocol = executable(
+  'test-full-protocol',
+  'test_full_protocol.c',
+  include_directories: incdir,
+  link_with: usb_lib,
+  dependencies: platform_libs,
+  install: false
+)
+
 # Installation
 install_headers('src/usb_device.h', 'src/weather_response.h', 'src/device_registration.h', 'src/bit_packer.h', 'src/weather_frame.h', 'src/weather_session.h', 'src/weather_sender.h', subdir: 'weather-life')
 
