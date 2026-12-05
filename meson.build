@@ -178,6 +178,16 @@ test_full_sequence = executable(
   install: false
 )
 
+# Debug selector 6
+debug_selector6 = executable(
+  'debug-selector6',
+  'debug_selector6.c',
+  include_directories: incdir,
+  link_with: usb_lib,
+  dependencies: platform_libs,
+  install: false
+)
+
 # Installation
 install_headers('src/usb_device.h', 'src/weather_response.h', 'src/device_registration.h', 'src/bit_packer.h', 'src/weather_frame.h', 'src/weather_session.h', 'src/weather_sender.h', subdir: 'weather-life')
 
@@ -201,3 +211,9 @@ message('  meson compile -C builddir')
 message('')
 message('To install:')
 message('  meson install -C builddir')
+
+executable('debug-selector6-v2', 'debug_selector6_v2.c',
+           include_directories: 'src',
+           link_with: [usb_lib],
+           dependencies: platform_libs,
+           install: false)

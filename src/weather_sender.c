@@ -159,14 +159,15 @@ static bool read_derived_input(const RecordSet* set, const char* key,
 {
     char text[WEATHER_RESPONSE_VALUE_SIZE];
     char* end;
+    size_t search_start = 0;  // Always search from the beginning
 
-    if (!next_record || !output) return false;
-    while (*next_record < set->count &&
-           strcmp(set->records[*next_record].key, key) != 0) {
-        (*next_record)++;
+    if (!output) return false;
+    while (search_start < set->count &&
+           strcmp(set->records[search_start].key, key) != 0) {
+        search_start++;
     }
-    if (*next_record == set->count ||
-        !copy_value(&set->records[(*next_record)++], text, sizeof(text))) {
+    if (search_start == set->count ||
+        !copy_value(&set->records[search_start], text, sizeof(text))) {
         return false;
     }
     if (strcmp(text, "N/A") == 0) {
@@ -175,7 +176,10 @@ static bool read_derived_input(const RecordSet* set, const char* key,
     }
     errno = 0;
     *output = strtof(text, &end);
-    return end != text && *end == '\0' && errno != ERANGE && isfinite(*output);
+    if (!(end != text && *end == '\0' && errno != ERANGE && isfinite(*output))) {
+        return false;
+    }
+    return true;
 }
 
 static bool derive_current_temperature(const WeatherLegacyResponse* weather,
@@ -190,11 +194,10 @@ static bool derive_current_temperature(const WeatherLegacyResponse* weather,
     float result;
     long rounded;
     long double humidity, wind, value;
-    size_t next_record = 0;
+    size_t dummy = 0;  // Not used by read_derived_input, but kept for signature
 
     for (size_t i = 0; i < 5; i++) {
-        if (i == 3) next_record = 0;
-        if (!read_derived_input(sets[i], keys[i], &next_record, &values[i])) {
+        if (!read_derived_input(sets[i], keys[i], &dummy, &values[i])) {
             return false;
         }
         if (values[i] >= 255.0f) {
