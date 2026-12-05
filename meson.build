@@ -98,6 +98,16 @@ test_full_protocol = executable(
   install: false
 )
 
+# Display monitoring tester
+test_display_monitoring = executable(
+  'test-display-monitoring',
+  'test_display_monitoring.c',
+  include_directories: incdir,
+  link_with: usb_lib,
+  dependencies: platform_libs,
+  install: false
+)
+
 # Installation
 install_headers('src/usb_device.h', 'src/weather_response.h', 'src/device_registration.h', 'src/bit_packer.h', 'src/weather_frame.h', 'src/weather_session.h', 'src/weather_sender.h', subdir: 'weather-life')
 
