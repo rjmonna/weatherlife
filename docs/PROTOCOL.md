@@ -143,6 +143,19 @@ poll. It does not prove that the device accepted or stored the timestamp, and
 neither this result nor prior similar responses establishes LCD rendering.
 No weather or registration payload was sent.
 
+### Local weather-server replay (2026-12-05)
+
+A scratch copy of the original Windows application fetched the archived
+Rotterdam response from a loopback HTTP server. The fixture used its historical
+weather values with a current test `UPD` timestamp; it was not live weather.
+The scratch weather cache was updated, while the installed cache was unchanged.
+
+During 30 seconds of passive monitoring after the response, the helper
+performed 211 successful, valid idle reads and one successful 17-byte
+type-4 control write from `0x00404eef`. No type-6 weather request was
+observed in that window. This demonstrates the local fetch and a subsequent
+control write, not a weather-data exchange or a visible LCD update.
+
 ### Linux descriptor and ENODEV findings (2026-11-11)
 
 The kernel's HID report descriptors (read from sysfs, no device I/O) show:
@@ -317,6 +330,22 @@ device was polled 15,267 times with the repeated 9-byte read command, but every
 hook `usbdeviceread`, and its captured write stacks omit the high-level caller;
 these writes cannot be classified as registration or weather payloads from
 this trace alone.
+
+### Thirty-minute original-app observation (2026-12-05)
+
+The installed application and helper ran for 30 minutes while their device
+traffic was passively summarized. Legacy network requests were redirected to
+a loopback server returning HTTP 503; no online registration or weather
+download could succeed. Computer Use was unavailable, so the app's Device
+control was not clicked by the observer, and physical REGI presses were not
+independently recorded.
+
+After attachment, the helper recorded 12,423 idle reads and 298 type-11
+reads, with no invalid or failed reads and no type-1, type-6, or type-8
+requests. It sent 31 successful type-4 control payloads. The app sent one
+type-8 payload during startup; its feature reads were not hooked, so this
+capture cannot establish whether that registration received an acknowledgment.
+No LCD update was verified.
 
 ### REGI button capture (2026-11-27)
 
