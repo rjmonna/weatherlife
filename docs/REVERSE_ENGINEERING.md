@@ -317,11 +317,12 @@ content:
    raw byte, matching a well-known public CRC-8 table verified independently
    against the decompiled constants, e.g. `table[0x8c] == 0x07`). The checksum
    is written as two nibbles at bytes[14..15] (`0x10 | (crc>>4)`, `0x10 | (crc&0xf)`).
-5. This 16-byte buffer is sent via `CAL_USB_WRITE` in up to 4 chunks with
-   100 ms delays, and `CAL_USB_READ` is polled up to 20 times; `thunk_FUN_10001830`
-   masks each response byte with `& 0xf` (undoing the same nibble encoding),
-   and a match requires `decoded[0]==0`, `decoded[1]==9`, and `decoded[2..11]`
-   equal to the id nibbles.
+5. The outer loop performs up to 20 read attempts; additional reads can occur
+   during failure recovery. `thunk_FUN_10001830` masks each response byte with
+   `& 0xf`, and a match requires `decoded[0]==0`, `decoded[1]==9`, and
+   `decoded[2..11]` equal to the id nibbles. After a successful but
+   non-matching read, the DLL sends one 16-byte registration frame via
+   `CAL_USB_WRITE` and sleeps for 100 ms.
 
 This algorithm was verified **byte-exact** against both historical raw
 captures: recombining bytes[0..13] of each capture and running them through
@@ -338,10 +339,12 @@ The complete `usbdeviceread()` control flow adds these details:
   four-character, zero-padded hexadecimal `rand()` value. On MSVC, `rand()` is
   already 15-bit, matching the equivalent `rand() & 0x7fff` expression in the
   offline implementation.
-- It polls reads up to 20 times. A failed read advances the device index from
-  `1` through `4` before wrapping back to `1`; a successful but non-matching
-  response causes the same registration frame to be sent again in four
-  16-byte chunks with 100 ms delays.
+- It makes up to 20 outer read attempts. A failed read causes additional
+  recovery reads while advancing the device index from `1` through `4` before
+  wrapping back to `1`. A successful but non-matching response causes one
+  16-byte frame to be sent, followed by a 100 ms delay. Disassembly at
+  `0x10001383..0x10001449` fixes the segment length at 64 bits, giving one
+  16-cell chunk, not four; the earlier four-chunk description was incorrect.
 
 ### Device-button registration capture (2026-09-17)
 
@@ -1323,7 +1326,7 @@ zero-report-ID output report:
 ```
 [0]      Report ID: 0
 [1..4]   55 53 42 43 (ASCII "USBC")
-[5..6]   Transfer length, unsigned 16-bit little-endian
+[5..6]   Transfer length: high byte, then low byte for the read helper
 [7]      Operation: 1 = read, 2 = write
 [8]      Selector: input ASCII '0', '1', or '2' normalized to 0, 1, or 2
 ```
@@ -1348,6 +1351,46 @@ evidence for the previously proposed generic command-plus-length packet,
 status-byte response, or byte-oriented temperature/humidity payload. The
 weather serializer's first 40 logical bits are still semantically unresolved;
 they must not be inferred from this separate HID control header.
+
+#### Exported wrapper and transport details (2026-12-05)
+
+The repository's `onlywell.dll` matches the mounted installation byte for byte
+(SHA-256 `5a0643db3d837b8589eff8e3212763c272eb38df4512a10a37f14031a6289e68`).
+Static x86 disassembly shows:
+
+- `CAL_USB_READ` at `0x10001f60` passes length 16 to the helper at
+  `0x10001ab0`. At `0x10001aec..0x10001af5`, the helper puts the high
+  length byte before the low byte. The earlier little-endian description
+  was incorrect; the observed length 16 is encoded `00 10`.
+- `CAL_USB_WRITE` at `0x10001ef0` copies exactly 16 caller bytes and
+  passes them to `0x10001b80`. This exported path sends a `00 10` length
+  and does not add a checksum or weather encoding. The helper itself sets
+  the high length byte to zero; do not generalize its handling of larger
+  lengths from the fixed-size exported path.
+- `CAL_USB_READ` removes report ID byte 0, stops at the first zero among
+  response bytes 1..16 and returns the copied length, or -1 on failure. The
+  Linux and Windows replacement read paths instead return the feature bytes
+  without this zero truncation.
+- `CAL_USB_STATUS` at `0x10001ea0` performs the separate zero-length read
+  and returns feature-buffer byte 0 (or `0xff` on failure). The current
+  Windows backend's `get_status_windows` instead performs a normal 16-byte
+  read and returns its first payload byte. Those are different operations;
+  neither result proves an LCD update.
+- The common output-report helper at `0x100019f0` calls `WriteFile` with
+  the descriptor's output report length and report ID zero. Its branch at
+  `0x10001a75..0x10001a85` reports failure only when `WriteFile` returns
+  false *and* the returned byte count equals the report length. Other
+  combinations fall through; this is not reliable proof of a complete
+  write and should not be copied as error handling.
+- The `usbwr.exe` control-frame loop at `0x00404ec1..0x00404f10` calls
+  the resolved write function once per 16-cell chunk, followed by a 2 ms
+  sleep. This call site is the timestamp/control path, not evidence that
+  the LCD accepted weather data.
+
+The attached Usage 0 descriptor still declares an eight-byte feature report.
+On 2026-12-05 the Linux `--read-once` path requested 17 bytes and returned
+16 payload bytes, but that result alone does not establish how the device
+or kernel handled the descriptor-length mismatch.
 
 ### Display Rendering
 
@@ -2068,6 +2111,29 @@ selector 6 corresponds to a particular LCD slot, that every input edge case
 matches x87 on every host architecture, or that a frame is accepted on hardware.
 No device I/O was performed.
 
+### Current sender regressions (2026-12-05)
+
+The implementation has since diverged from the host analysis above.
+`derive_current_temperature` currently looks for all five inputs in the
+current group, rather than looking for `TEMPH` and `TEMPL` in Day 1.
+`build_header` emits zeros for selectors 0..3 instead of the analyzed city
+header, and selectors above 17 are silently mapped to selector 0 instead of
+being refused. These are not established native behavior. The native test
+suite fails at the selector-6 regression vector in `tests/test_native.c`.
+The normal serve loop still refuses type-6 responses because device-to-city
+mapping is unresolved; it does not transmit those constructed frames.
+
+### Read-only REGI observation (2026-12-05)
+
+The Linux listener ran for a configured 180 seconds without a registration
+code, issuing only the established read-header/feature-report polls. It
+logged an initial type-0 response and no subsequent valid response changes;
+no registration, timestamp, or weather frame was sent. The listener does
+not count discarded invalid responses, and the exact timing of the physical
+button press was not recorded. No original application was launched for this
+run and no usbmon capture was available, so this is not a trace of
+original-app USB writes and does not establish what the REGI button does.
+
 ## Registration and Regi-Button Test (2026-11-07)
 
 The connected Tenx `1130:0202` device returned sixteen idle `0x10` cells in
@@ -2357,3 +2423,29 @@ The Docker data root was on the nearly full host root filesystem, with about
 970 MiB available. Debian's Trixie `libwine` packages alone list installed
 sizes of about 725 MiB for amd64 and 609 MiB for i386, excluding dependencies,
 image layers, and a Wine prefix. No image was built under those conditions.
+
+## Isolated Wine Startup Capture (2026-12-05)
+
+Using the now-installed Wine runtime, a scratch prefix, an isolated virtual
+display, a private `/dev`, and a network namespace, the original
+`weather.exe` started `usbwr.exe`. The original `usbwr.dll` and
+`onlywell.dll` also loaded after the mounted installation's 32-bit MFC42
+runtime was exposed read-only in the scratch application directory. No
+Windows system DLL was copied into the Wine prefix; installation data files
+were not copied.
+
+Wine's HID and SetupAPI trace recorded repeated HID interface enumeration by
+the UI process. The only enumerated HID devices were Wine's synthetic
+devices, not the Tenx hardware. No `HidD_GetFeature` or `HidD_SetFeature`
+call was recorded in this trace. Both application processes had exited by
+the six-second snapshot, and no visible application window was observed; the UI
+launcher exited with status zero. The reason for exit is not established.
+The run therefore captures startup enumeration only, not a real USB transfer,
+a REGI interaction, or LCD behavior.
+
+A second isolated run used Wine's filtered Win32 API relay trace. It recorded
+six `SetupDiGetClassDevsA` calls and 24 `HidD_GetAttributes` calls against
+Wine's synthetic HID interfaces, but no `HidD_GetFeature` or
+`HidD_SetFeature` calls. The three traced `WriteFile` calls targeted scratch
+`device.dat` and `reg.dat` files, not a HID handle. The helper also opened
+the scratch `weather.dat`. This trace does not contain real device traffic.

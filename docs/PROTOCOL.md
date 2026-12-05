@@ -280,7 +280,7 @@ Static decompilation of `onlywell.dll` proves the control-report layout. Each
 ```
 [0]      Report ID: 0
 [1..4]   ASCII "USBC"
-[5..6]   Transfer length in bytes, unsigned 16-bit little-endian
+[5..6]   Transfer length: high byte, then low byte for the read helper
 [7]      Operation: 1 = read, 2 = write
 [8]      Selector: ASCII '0'/'1'/'2' normalized to 0/1/2
 ```
@@ -288,7 +288,10 @@ Static decompilation of `onlywell.dll` proves the control-report layout. Each
 Thus a 16-byte read is `00 55 53 42 43 00 10 01 00`, a 16-byte write is
 `00 55 53 42 43 00 10 02 00`, and status polling is a zero-length read
 `00 55 53 42 43 00 00 01 00`. The selector encoding is proven, but the
-selector's device-level meaning is not. A write then sends a separate 17-byte
+selector's device-level meaning is not. The exported write path always
+passes 16 bytes; its helper sets the high length byte to zero, so its
+behavior for larger lengths should not be inferred from the read helper.
+A write then sends a separate 17-byte
 output report (report ID `00` plus 16 unchanged payload bytes); a read obtains
 a 17-byte feature report and the exported wrapper removes its report-ID byte.
 That wrapper truncates returned data at the first zero byte, so it is not a
