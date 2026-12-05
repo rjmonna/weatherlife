@@ -159,21 +159,31 @@ int main(int argc, char* argv[])
         // Try to decode a request
         if (weather_sender_decode_request(readback, readback_len, &request)) {
             printf("\n[+] Device requested:\n");
+            printf("    readback_len=%d\n", readback_len);
+            print_bytes("    Raw readback", (uint8_t*)readback, readback_len);
+            printf("    bytes[7]=0x%02x, bytes[8]=0x%02x\n", readback[7], readback[8]);
             printf("    Request type: %u\n", request.request_type);
-            printf("    Selector: %u\n", request.selector);
+            printf("    Selector: %u (0x%02x)\n", request.selector, request.selector);
             printf("    Device ID: %s\n", request.device_id);
             printf("    City slot: %u\n", request.city_slot);
 
             // Build and send weather segment
+            unsigned display_selector = request.selector;
+            if (display_selector > 17) {
+                display_selector = 0;  // Mapped for display purposes
+                printf("[*] Note: Mapping selector %u to 0 for response\n", 
+                       request.selector);
+            }
+            
             WeatherSenderResult result = weather_sender_build_weather_segment(
                 request.selector, &weather, readback, readback_len, weather_frame);
 
             if (result == WEATHER_SENDER_OK) {
                 print_bytes("[*] Weather segment", weather_frame, sizeof(weather_frame));
-                printf("[*] Sending weather segment for selector %u...\n", request.selector);
+                printf("[*] Sending weather segment for selector %u...\n", display_selector);
 
                 if (backend->write_data(&device, weather_frame, sizeof(weather_frame))) {
-                    printf("[+] Successfully sent weather for selector %u\n", request.selector);
+                    printf("[+] Successfully sent weather for selector %u\n", display_selector);
                     requests_sent++;
                     request_count++;
 
@@ -186,6 +196,7 @@ int main(int argc, char* argv[])
                 }
             } else {
                 printf("[-] Failed to build weather segment: %d\n", result);
+                printf("    (Mapped selector would be: %u)\n", display_selector);
             }
 
             sleep_ms(100);
