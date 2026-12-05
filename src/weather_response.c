@@ -60,22 +60,42 @@ static bool append_record(const char* line, WeatherLegacyRecord* record)
         const char* bit_open = cursor;
         const char* bit_close = strchr(bit_open + 1, '>');
         if (!bit_close) return false;
-        errno = 0;
-        bit_length = strtol(bit_open + 1, &bit_end, 10);
-        if (errno || bit_end != bit_close || bit_length < 0 || bit_length > 255) {
-            return false;
+        const char* after_bits = skip_space((char*)(bit_close + 1));
+        if (*after_bits == '<') {
+            errno = 0;
+            bit_length = strtol(bit_open + 1, &bit_end, 10);
+            if (errno || bit_end != bit_close || bit_length < 0 || bit_length > 255) {
+                return false;
+            }
+            cursor = after_bits;
         }
-        cursor = skip_space((char*)(bit_close + 1));
     }
 
-    value_open = strchr(cursor, '<');
-    if (!value_open) return false;
-    value_close = strchr(value_open + 1, '>');
-    if (!value_close) return false;
-    value_length = (size_t)(value_close - value_open + 1);
-    if (value_length >= sizeof(record->value)) return false;
-    memcpy(record->value, value_open, value_length);
-    record->value[value_length] = '\0';
+    if (strcmp(record->key, "CITY_AND_WMO") == 0) {
+        const char* value_start = cursor;
+        const char* end_scan = cursor;
+        const char* last_semicolon = NULL;
+        while (*end_scan) {
+            if (*end_scan == ';') last_semicolon = end_scan;
+            end_scan++;
+        }
+        if (!last_semicolon) return false;
+        value_length = (size_t)(last_semicolon - value_start);
+        if (value_length + 2 >= sizeof(record->value)) return false;
+        record->value[0] = '<';
+        memcpy(record->value + 1, value_start, value_length);
+        record->value[value_length + 1] = '>';
+        record->value[value_length + 2] = '\0';
+    } else {
+        value_open = strchr(cursor, '<');
+        if (!value_open) return false;
+        value_close = strchr(value_open + 1, '>');
+        if (!value_close) return false;
+        value_length = (size_t)(value_close - value_open + 1);
+        if (value_length >= sizeof(record->value)) return false;
+        memcpy(record->value, value_open, value_length);
+        record->value[value_length] = '\0';
+    }
     {
         // Legacy time records read "<HH>hour,<MM>min"; normalise to "<HH:MM>".
         const char* minute_open;
@@ -138,13 +158,15 @@ bool weather_parse_legacy_records(const char* response, size_t response_length,
 
         if (strncmp(trimmed, "DAY", 3) == 0) {
             WeatherLegacyDay* day;
-            if (parsed->day_count >= WEATHER_RESPONSE_MAX_DAYS ||
-                !parse_day_header(trimmed, &active_day, line + 1)) return false;
-            day = &parsed->days[parsed->day_count++];
-            day->day_number = active_day;
-            memcpy(day->date, line + 1, sizeof(day->date));
-            cursor = line_end ? line_end + 1 : end;
-            continue;
+            if (parse_day_header(trimmed, &active_day, line + 1)) {
+                if (parsed->day_count >= WEATHER_RESPONSE_MAX_DAYS) return false;
+                day = &parsed->days[parsed->day_count++];
+                day->day_number = active_day;
+                memcpy(day->date, line + 1, sizeof(day->date));
+                cursor = line_end ? line_end + 1 : end;
+                continue;
+            }
+            // Not a valid DAY header, fall through to regular record handling
         }
 
         if (active_day < 0) {

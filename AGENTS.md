@@ -96,6 +96,36 @@ implement one.
 - `dmesg` and `sudo` are unavailable to the agent; raw USB control transfers
   via pyusb need root. Never send guessed writes while diagnosing.
 
+## Running Original Windows Binaries Under Wine
+
+- For PE32 applications, verify that Wine's 32-bit execution support is
+  actually available; an installed `wine64` package alone is not proof.
+- On Debian, check `wine32:i386` when WoW64 fails to load the prefix's
+  `syswow64\ntdll.dll`. Do not copy Windows `SysWOW64` system DLLs into the
+  Wine prefix as a workaround.
+- Before installing multiarch Wine packages, simulate the APT transaction.
+  `Multi-Arch: same` packages require matching versions across architectures;
+  never accept host-package removals to work around a version mismatch.
+- If the enabled Debian suites offer mismatched multiarch versions, do not
+  force a suite target or downgrade on the host. Prefer a coherent package
+  set or defer the install until matching builds are available.
+- Inspect the OS release, APT sources, and candidate priorities before
+  proposing source-list changes; do not switch suites blindly.
+- Run the original application with networking disabled and a private `/dev`
+  so WinINet cannot contact the discontinued service and the helper cannot
+  access physical USB devices.
+- Use a scratch Wine prefix and a scratch copy of only the required binaries
+  and UI assets. Keep the mounted Windows installation read-only, and do not
+  copy `device.dat`, `reg.dat`, or `weather.dat` unless their contents have
+  been reviewed and sanitized.
+- GUI apps need an isolated virtual display or an explicitly approved display
+  connection. A Wine `nodrv_CreateWindow` error or a timeout before the target
+  executable is loaded is an environment failure, not a successful launch.
+- Do not expose the host X11 desktop to an untrusted app merely to bypass a
+  missing virtual display; prefer Xvfb or another isolated display server.
+- Treat a timeout as inconclusive unless a window or expected behavior is
+  observed. Distinguish UI startup from helper startup and device I/O.
+
 ## Discovery and Tracing
 
 Use the project virtual environment on Windows:
