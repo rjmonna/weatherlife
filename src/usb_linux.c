@@ -83,8 +83,28 @@ static bool read_data_linux(USBDevice* device, uint8_t* buffer, int buffer_size,
 
 static bool write_data_linux(USBDevice* device, const uint8_t* buffer, int buffer_size)
 {
-    return device && device->handle &&
-           hid_transport_write((HidTransport*)device->handle, buffer, buffer_size);
+    HidTransport* transport;
+    int offset;
+
+    if (!device || !device->handle || !buffer || buffer_size < 0) {
+        return false;
+    }
+
+    transport = (HidTransport*)device->handle;
+
+    // Split large buffers into 16-byte chunks (HID payload limit is 17: 1 ID + 16 data)
+    // The hid_transport_write function accepts max 16 bytes per call
+    for (offset = 0; offset < buffer_size; offset += 16) {
+        int chunk_size = buffer_size - offset;
+        if (chunk_size > 16) {
+            chunk_size = 16;
+        }
+        if (!hid_transport_write(transport, buffer + offset, chunk_size)) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 static bool send_command_linux(USBDevice* device, uint8_t cmd,

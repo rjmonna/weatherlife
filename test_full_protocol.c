@@ -9,6 +9,7 @@
 #include "weather_response.h"
 #include "weather_sender.h"
 #include "device_registration.h"
+#include "weather_frame.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,9 +38,9 @@ int main(int argc, char* argv[])
     WeatherLegacyResponse weather;
     WeatherRegistrationId reg_id;
     WeatherSenderRequest request;
-    uint8_t reg_frame[16];
-    uint8_t readback[16];
-    uint8_t weather_frame[16];
+    uint8_t reg_frame[WEATHER_REGISTRATION_FRAME_SIZE];
+    uint8_t readback[WEATHER_REGISTRATION_FRAME_SIZE];
+    uint8_t weather_frame[WEATHER_FRAME_NATIVE_SEGMENT_CELLS];
     int readback_len;
     int request_count = 0;
     FILE* weather_file;
@@ -184,6 +185,19 @@ int main(int argc, char* argv[])
 
                 if (backend->write_data(&device, weather_frame, sizeof(weather_frame))) {
                     printf("[+] Successfully sent weather for selector %u\n", display_selector);
+                    print_bytes("    Sent frame", weather_frame, sizeof(weather_frame));
+                    
+                    sleep_ms(50);
+                    
+                    // Read device response to our weather data
+                    uint8_t response[WEATHER_FRAME_NATIVE_SEGMENT_CELLS];
+                    int response_len = 0;
+                    if (backend->read_data(&device, response, sizeof(response), &response_len)) {
+                        print_bytes("    Device response", response, response_len);
+                    } else {
+                        printf("    (No device response)\n");
+                    }
+                    
                     requests_sent++;
                     request_count++;
 

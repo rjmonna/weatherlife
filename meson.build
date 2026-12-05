@@ -108,6 +108,76 @@ test_display_monitoring = executable(
   install: false
 )
 
+# Proactive weather sender tester
+test_proactive_weather = executable(
+  'test-proactive-weather',
+  'test_proactive_weather.c',
+  include_directories: incdir,
+  link_with: usb_lib,
+  dependencies: platform_libs,
+  install: false
+)
+
+# Reactive weather sender tester
+test_reactive_weather = executable(
+  'test-reactive-weather',
+  'test_reactive_weather.c',
+  include_directories: incdir,
+  link_with: usb_lib,
+  dependencies: platform_libs,
+  install: false
+)
+
+# HID write debug test
+test_hid_write_debug = executable(
+  'test-hid-write-debug',
+  'test_hid_write_debug.c',
+  include_directories: incdir,
+  link_with: usb_lib,
+  dependencies: platform_libs,
+  install: false
+)
+
+# Split write test
+test_split_write = executable(
+  'test-split-write',
+  'test_split_write.c',
+  include_directories: incdir,
+  link_with: usb_lib,
+  dependencies: platform_libs,
+  install: false
+)
+
+# Weather test with status command
+test_weather_with_status = executable(
+  'test-weather-with-status',
+  'test_weather_with_status.c',
+  include_directories: incdir,
+  link_with: usb_lib,
+  dependencies: platform_libs,
+  install: false
+)
+
+# Device init test
+test_device_init = executable(
+  'test-device-init',
+  'test_device_init.c',
+  include_directories: incdir,
+  link_with: usb_lib,
+  dependencies: platform_libs,
+  install: false
+)
+
+# Full sequence test
+test_full_sequence = executable(
+  'test-full-sequence',
+  'test_full_sequence.c',
+  include_directories: incdir,
+  link_with: usb_lib,
+  dependencies: platform_libs,
+  install: false
+)
+
 # Installation
 install_headers('src/usb_device.h', 'src/weather_response.h', 'src/device_registration.h', 'src/bit_packer.h', 'src/weather_frame.h', 'src/weather_session.h', 'src/weather_sender.h', subdir: 'weather-life')
 
