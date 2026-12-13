@@ -1,137 +1,98 @@
-# Ghidra MCP Bridge - Installation & Direct Binary Analysis
+# Ghidra MCP Bridge - HTTP Query Access
 
-## Status
+## Endpoint distinction
 
-✅ **Ghidra MCP Bridge**: Already installed via pipx
-✅ **Ghidra GUI**: Running with usbwr.exe loaded  
-✅ **MCP Bridge**: Running on port 8081 with streamable-http transport
-❌ **HTTP Query Access**: Blocked by transport protocol complexity
+There are two different local HTTP interfaces:
 
-## Direct Binary Analysis - Findings
+- `http://127.0.0.1:8080/` is the GhidraMCP plugin's REST backend. It is
+  started inside Ghidra GUI when the extension is enabled and a program is
+  open.
+- `http://127.0.0.1:8081/mcp` is `ghidra-mcp`'s MCP Streamable HTTP endpoint.
+  It speaks MCP JSON-RPC, not REST; for example, `GET /segments` is not a
+  valid query on port 8081.
 
-### CITY_AND_WMO String Location
-- **File Offset**: 0x00047838
-- **Content**: ASCII string "CITY_AND_WMO" followed by zeros
-- **Hex**: `43 49 54 59 5f 41 4e 44 5f 57 4d 4f 00 00 00 00`
+The bridge is installed with pipx (`ghidra-mcp` 2.0.0). The earlier note that
+the server was already running was stale: neither port had a listener. The
+installed GhidraMCP extension targets Ghidra 12.1.4, while the existing Ghidra
+11.1.2 installation lacks PyGhidra. PyGhidra is installed in the bridge's pipx
+environment. Use Ghidra 12.1.4 and Java 21 for headless mode.
 
-### Code Reference Found
-- **Address**: 0x412b4f
-- **Instruction**: `push $0x447838` (pushing the CITY_AND_WMO address)
-- **Calling Function**: Unknown - in main disassembly around 0x4128a0 area
+Verified: the headless service is running on loopback port 8081, and an MCP
+`get_program_info` query returned `usbwr.exe` with 629 functions.
 
-### Assembly Context at 0x412b4f
-```assembly
-412b4f:	68 38 78 44 00       	push   $0x447838          # Push CITY_AND_WMO string
-412b54:	8d 95 f8 fe ff ff    	lea    -0x108(%ebp),%edx  # Load effective address
-412b5a:	52                   	push   %edx
-412b5b:	e8 e1 e4 fe ff       	call   0x401041           # Call function
-412b60:	83 c4 08             	add    $0x8,%esp          # Clean stack
-412b63:	85 c0                	test   %eax,%eax          # Test return value
-412b65:	75 07                	jne    0x412b6e           # Jump if not equal
-```
+## Start headless MCP for usbwr.exe
 
-This suggests:
-1. CITY_AND_WMO string is passed as argument
-2. Some buffer operation (lea loads from ebp-0x108)
-3. Function call at 0x401041
-4. Return value is tested
+Install the official Ghidra 12.1.4 release, then run this from the repository
+root. It imports/analyzes the mounted executable in a separate temporary
+project; it does not modify the existing Ghidra project or the mounted binary.
 
-### Next Steps for Ghidra GUI Analysis
-
-Since the MCP HTTP bridge has protocol complexity, use **Ghidra GUI directly**:
-
-1. **Search for String**
-   - Menu: Search → For Strings
-   - Type: CITY_AND_WMO
-   - Ghidra will show: Located at address 0x447838
-
-2. **Find References**
-   - Right-click on the string result
-   - Select: Show References
-   - Find: `0x412b4f` push instruction
-
-3. **Decompile Containing Function**
-   - Click on the 0x412b4f reference
-   - CodeBrowser window will navigate there
-   - Find function start (look for `push %ebp` before it)
-   - Right-click on function name
-   - Select: Decompile
-   - Or press **F5**
-
-4. **Look for Selector Logic**
-   - In the decompiled code, search for switch statements or if-else chains
-   - Find: `case 0:`, `if selector == 0:`, or similar
-   - Document the exact format requirements
-
-### Why This Matters
-
-The decompiled C code will show:
-- How city name is extracted from CITY_AND_WMO
-- What bytes are assembled into the selector 0 response
-- Any validation, packing, or encoding logic
-- Comparison with our implementation in weather_sender.c
-
-### Commands for Manual Analysis
-
-Using objdump directly:
 ```bash
-# Find CITY_AND_WMO references
-objdump -d usbwr.exe | grep -n "447838"
-
-# Get assembly around reference
-objdump -d usbwr.exe | sed -n '/<exact-address>/,/<next-function>/p'
-
-# Search for patterns
-objdump -d usbwr.exe | grep -A 20 "push.*0x447838"
-```
-
-### File References
-
-- Binary: `/run/media/rjmonna/92C22B75C22B5D2B/Program Files (x86)/Weather/usbwr.exe`
-- MCP Bridge: Running at `http://127.0.0.1:8081/` (streamable-http protocol)
-- Ghidra: Running at `java` process listening on X11
-- Project: `/tmp/ghidra_weatherlife_project/weatherlife`
-
-### Bridge Configuration
-
-```
+JAVA_HOME="$HOME/.local/opt/weatherlife-java21/usr/lib/jvm/java-21-openjdk-amd64" \
+PATH="$HOME/.local/opt/weatherlife-java21/usr/lib/jvm/java-21-openjdk-amd64/bin:$PATH" \
 ghidra-mcp \
-  --transport streamable-http \
-  --mcp-port 8081 \
-  --mcp-host 127.0.0.1 \
-  --ghidra-install-dir /home/rjmonna/Apps/ghidra_11.1.2_PUBLIC \
-  --project /tmp/ghidra_weatherlife_project \
-  --project-name weatherlife \
+  --headless \
   --binary "/run/media/rjmonna/92C22B75C22B5D2B/Program Files (x86)/Weather/usbwr.exe" \
-  --no-analyze
+  --project /tmp/weatherlife-mcp-usbwr \
+  --project-name usbwr \
+  --ghidra-install-dir "$HOME/.local/opt/ghidra-12.1.4/ghidra_12.1.4_PUBLIC" \
+  --extension-jar "$HOME/.config/ghidra/ghidra_11.1.2_PUBLIC/Extensions/GhidraMCP/lib/GhidraMCP.jar" \
+  --transport streamable-http \
+  --mcp-host 127.0.0.1 \
+  --mcp-port 8081 \
+  --ready-timeout 240 \
+  --discard
 ```
 
-The bridge is in **headless mode** (--no-analyze flag), which means:
-- Ghidra GUI is NOT running
-- Binary is loaded in-process by the MCP bridge
-- Decompilation available via MCP protocol
+Keep the process running while querying. It binds MCP to loopback at
+`http://127.0.0.1:8081/mcp`; Ghidra's internal REST backend uses a separate
+ephemeral local port in headless mode.
 
-This explains why HTTP queries fail - they expect a GUI Ghidra server.
+## Make a query
 
----
+Use an MCP client instead of a plain HTTP GET to `/mcp`. This example uses the
+Python environment where the bridge is installed:
 
-## Action Required
+```bash
+"$HOME/.local/share/pipx/venvs/ghidra-mcp/bin/python" - <<'PY'
+import asyncio
+from mcp import ClientSession
+from mcp.client.streamable_http import streamablehttp_client
 
-**Option 1: Use Ghidra GUI** (if you have it open)
-- Follow the "Next Steps for Ghidra GUI Analysis" section above
-- This will give you the decompiled C code directly
+async def main():
+    async with streamablehttp_client("http://127.0.0.1:8081/mcp") as (read, write, _):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            result = await session.call_tool("get_program_info", arguments={})
+            print(result)
 
-**Option 2: Use Python Script** (if GUI isn't available)
-- Create a Python script using capstone disassembly library
-- Manually decompile the assembly around 0x412b4f
-- Document the selector 0 format logic
+asyncio.run(main())
+PY
+```
 
-**Option 3: Restart Bridge in GUI Mode**
-- Kill current bridge process
-- Restart Ghidra with HTTP server on 8080
-- Restart bridge connected to GUI mode
-- Then use HTTP queries
+Available tools include `list_segments`, `list_strings`,
+`get_function_by_address`, `decompile_function_by_address`, and
+`disassemble_function`.
 
----
+## Direct REST queries in GUI mode
 
-**STATUS**: Analysis in progress. CITY_AND_WMO reference found. Need to decompile containing function to find selector 0 format.
+To use the REST paths directly, start Ghidra GUI with GhidraMCP enabled, open
+the target program, then query port 8080:
+
+```bash
+curl --fail 'http://127.0.0.1:8080/health'
+curl --fail 'http://127.0.0.1:8080/segments?offset=0&limit=20'
+curl --fail 'http://127.0.0.1:8080/strings?filter=CITY_AND_WMO&limit=20'
+```
+
+These are not the MCP server endpoint. If port 8080 is closed, the Ghidra GUI
+plugin is not running or did not load. If port 8081 is closed, start the
+`ghidra-mcp` command above.
+
+## Existing static finding
+
+In the mounted `usbwr.exe`, `CITY_AND_WMO` is at virtual address `0x00447838`;
+the instruction at `0x00412b4f` references it. Confirm the active binary using
+`get_program_info` before querying those addresses. The current request-type,
+selector, and display-confidence findings are in
+[docs/REVERSE_ENGINEERING.md](./docs/REVERSE_ENGINEERING.md) and
+[docs/PROTOCOL.md](./docs/PROTOCOL.md).
