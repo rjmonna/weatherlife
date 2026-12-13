@@ -1,5 +1,12 @@
 # Remaining Protocol Questions & Ghidra Analysis Opportunities
 
+> **Status update (2026-12-13):** This list predates the recovered outer
+> request-type dispatcher. Types 1, 6, and 8 select separate host paths; an
+> all-`0x10` response is idle, not a request for selector 0. The native
+> serializer has Day-7 branches for inner selectors 18/19, but the archived
+> parser stops at Day 6. No valid type-6 request or LCD render has been observed.
+> See [docs/PROTOCOL.md](./docs/PROTOCOL.md) for the current consolidated status.
+
 ## Overview
 
 The core Weather-Life device protocol has been successfully reverse-engineered and proven working end-to-end. However, several questions remain about edge cases, initialization sequences, and display behavior. This document outlines these unknowns and suggests how Ghidra analysis (or other tools) could help resolve them.

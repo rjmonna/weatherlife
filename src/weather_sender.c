@@ -155,19 +155,13 @@ static bool parse_temperature(const char* text, uint16_t* output)
 }
 
 static bool read_derived_input(const RecordSet* set, const char* key,
-                               size_t* next_record, float* output)
+                               float* output)
 {
     char text[WEATHER_RESPONSE_VALUE_SIZE];
     char* end;
-    size_t search_start = 0;  // Always search from the beginning
+    const WeatherLegacyRecord* record = find_record(set, key);
 
-    if (!output) return false;
-    while (search_start < set->count &&
-           strcmp(set->records[search_start].key, key) != 0) {
-        search_start++;
-    }
-    if (search_start == set->count ||
-        !copy_value(&set->records[search_start], text, sizeof(text))) {
+    if (!output || !copy_value(record, text, sizeof(text))) {
         return false;
     }
     if (strcmp(text, "N/A") == 0) {
@@ -188,16 +182,15 @@ static bool derive_current_temperature(const WeatherLegacyResponse* weather,
 {
     RecordSet current = {weather->current, weather->current_record_count};
     RecordSet daily = {day->records, day->record_count};
-    const RecordSet* sets[] = {&current, &current, &current, &current, &current};
+    const RecordSet* sets[] = {&current, &current, &current, &daily, &daily};
     const char* keys[] = {"TEMP", "WS", "HUM", "TEMPH", "TEMPL"};
     float values[5];
     float result;
     long rounded;
     long double humidity, wind, value;
-    size_t dummy = 0;  // Not used by read_derived_input, but kept for signature
 
     for (size_t i = 0; i < 5; i++) {
-        if (!read_derived_input(sets[i], keys[i], &dummy, &values[i])) {
+        if (!read_derived_input(sets[i], keys[i], &values[i])) {
             return false;
         }
         if (values[i] >= 255.0f) {
@@ -505,19 +498,47 @@ static WeatherSenderResult build_later_second(
     return WEATHER_SENDER_OK;
 }
 
-// Selectors 0-3 use initialized bytes of the upper-cased city header table.
-// Selector 0's first byte is derived from TEMP/WS/HUM/TEMPH/TEMPL using usbwr.exe logic.
-// Selectors 1-4 use table[7+8*(sel-1)..8+8*(sel-1)] per original spec.
+// Selector 0 sends the city-name length and its first nine uppercase bytes.
+// Selectors 1-3 send overlapping ten-byte windows from the same city name.
 static WeatherSenderResult build_header(
     unsigned selector, const WeatherLegacyResponse* weather,
     const uint8_t* readback_cells, size_t readback_cell_count,
     uint8_t frame[WEATHER_FRAME_NATIVE_SEGMENT_CELLS])
 {
+    RecordSet current = {weather->current, weather->current_record_count};
+    char city_value[WEATHER_RESPONSE_VALUE_SIZE];
+    const char* city_start;
+    const char* city_end;
+    uint8_t city_table[40] = {0};
     uint8_t values[WEATHER_FRAME_NATIVE_HEADER_VALUES] = {0};
+    size_t city_length;
+    size_t copied_length;
 
-    (void)weather;
+    if (!get_required(&current, "CITY_AND_WMO", city_value)) {
+        return WEATHER_SENDER_MISSING_RECORD;
+    }
 
-    memset(values, 0x00, sizeof(values));
+    city_start = strchr(city_value, ';');
+    if (!city_start) return WEATHER_SENDER_INVALID_VALUE;
+    city_start++;
+    city_end = strchr(city_start, ';');
+    if (!city_end) city_end = city_start + strlen(city_start);
+
+    city_length = (size_t)(city_end - city_start);
+    copied_length = city_length < sizeof(city_table)
+                        ? city_length
+                        : sizeof(city_table);
+    for (size_t i = 0; i < copied_length; i++) {
+        city_table[i] = (uint8_t)toupper((unsigned char)city_start[i]);
+    }
+
+    if (selector == 0) {
+        values[0] = (uint8_t)city_length;
+        memcpy(values + 1, city_table, WEATHER_FRAME_NATIVE_HEADER_VALUES - 1);
+    } else {
+        size_t table_offset = 7 + 8 * (selector - 1);
+        memcpy(values, city_table + table_offset, sizeof(values));
+    }
 
     bool result = weather_frame_build_native_header(readback_cells,
                                                     readback_cell_count, values, frame);
@@ -539,18 +560,15 @@ WeatherSenderResult weather_sender_build_weather_segment(
     
     // Map unsupported selectors to a supported equivalent for testing
     // This allows the device request loop to advance even with unknown selectors
-    unsigned mapped_selector = selector;
     if (selector > 17) {
-        // For experimental selectors beyond the known range, map to selector 0
-        // This is a workaround to let the device advance its state machine
-        mapped_selector = 0;
+        return WEATHER_SENDER_UNSUPPORTED_SELECTOR;
     }
-    
-    if (mapped_selector <= 3) {
-        return build_header(mapped_selector, weather, readback_cells,
+
+    if (selector <= 3) {
+        return build_header(selector, weather, readback_cells,
                             readback_cell_count, frame);
     }
-    if (mapped_selector == 6) {
+    if (selector == 6) {
         for (size_t i = 0; i < weather->day_count; i++) {
             if (weather->days[i].day_number == 1) {
                 return build_day1(weather, &weather->days[i], readback_cells,
@@ -559,8 +577,8 @@ WeatherSenderResult weather_sender_build_weather_segment(
         }
         return WEATHER_SENDER_MISSING_DAY;
     }
-    if (mapped_selector >= 8 && mapped_selector <= 17) {
-        day_number = 2 + (mapped_selector - 8) / 2;
+    if (selector >= 8 && selector <= 17) {
+        day_number = 2 + (selector - 8) / 2;
     } else {
         return WEATHER_SENDER_UNSUPPORTED_SELECTOR;
     }
@@ -572,7 +590,7 @@ WeatherSenderResult weather_sender_build_weather_segment(
     }
     if (!day) return WEATHER_SENDER_MISSING_DAY;
 
-    if ((mapped_selector & 1u) == 0) {
+    if ((selector & 1u) == 0) {
         result = build_later_first(day, readback_cells,
                                    readback_cell_count, frame);
     } else {

@@ -1,6 +1,14 @@
 # WEATHER-LIFE DISPLAY RENDERING - BLOCKER ANALYSIS & SOLUTION
 ## December 5, 2026 - Final Investigation Report
 
+> **Superseded interpretation (2026-12-13):** This report's claim that the
+> device rejected selector 0 is not supported. The reported idle `0x10` readback
+> is outer type 0, not a weather-selector request, and no valid outer type-6
+> hardware request has been captured. Later analysis confirms selected
+> host-side serializer behavior but not device acceptance or LCD rendering.
+> See [docs/PROTOCOL.md](./docs/PROTOCOL.md) and
+> [docs/REVERSE_ENGINEERING.md](./docs/REVERSE_ENGINEERING.md).
+
 ---
 
 ## 🎯 EXECUTIVE SUMMARY

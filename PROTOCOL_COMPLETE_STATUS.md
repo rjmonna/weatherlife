@@ -1,5 +1,11 @@
 # Weather-Life Protocol: Complete Status Report (2026-11-07)
 
+> **Status correction (2026-12-13):** This historical report overstates
+> device-side acceptance. Static analysis and isolated Wine simulation establish
+> selected host behavior only; no valid outer type-6 hardware request or LCD
+> render has been confirmed. See [docs/PROTOCOL.md](./docs/PROTOCOL.md) for the
+> current evidence boundary.
+
 ## Executive Summary
 
 The Weather-Life device protocol has been **successfully reverse-engineered and implemented**. All protocol components have been tested on live hardware and **verified working**. The core protocol is proven; display rendering verification requires physical device observation.

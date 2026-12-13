@@ -20,9 +20,9 @@
 #define WEATHER_FRAME_NATIVE_SELECTOR6_FIELDS_BIT_LENGTH 79
 #define WEATHER_FRAME_NATIVE_HEADER_VALUES 10
 
-// Experimental: selectors 0-4 pack ten 8-bit values (usbwr.exe FUN_00401400).
-// The display meaning is unproven; callers pass neutral values only to let the
-// dongle's request sequence advance.
+// Selectors 0-4 pack ten 8-bit values (usbwr.exe FUN_00401400). Selector 0
+// uses the city-name length and first nine bytes; selectors 1-3 use overlapping
+// city-name windows. Selector 4 has a stack-dependent final byte.
 bool weather_frame_build_native_header(
     const uint8_t* readback_cells, size_t readback_size,
     const uint8_t values[WEATHER_FRAME_NATIVE_HEADER_VALUES],

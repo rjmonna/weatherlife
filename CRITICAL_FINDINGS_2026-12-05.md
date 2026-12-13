@@ -1,5 +1,14 @@
 # Critical Findings - December 5, 2026
 
+> **Superseded interpretation (2026-12-13):** The claim below that the device
+> rejected selector 0 was based on misclassified readbacks and is not supported.
+> All-`0x10` cells are idle outer type 0; no valid outer type-6 hardware request
+> has been captured. Later static analysis and an isolated Wine simulation
+> establish host-side selector output behavior, not device acceptance or LCD
+> rendering. See [docs/PROTOCOL.md](./docs/PROTOCOL.md) and
+> [docs/REVERSE_ENGINEERING.md](./docs/REVERSE_ENGINEERING.md) for current
+> evidence.
+
 ## Summary
 Investigation into LCD display rendering reveals **the device is not accepting our selector 0 responses**, blocking all weather display updates. Additionally, the **weather icon encoding** and **selector 0 format** remain unproven and require decompilation analysis.
 

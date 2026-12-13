@@ -1,5 +1,11 @@
 # Weather-Life Device Protocol: Proven Implementation (2026-11-07)
 
+> **Status correction (2026-12-13):** The historical results below do not prove
+> that the device accepted or displayed all weather segments. Later analysis
+> found no valid outer type-6 hardware request; successful HID writes and host
+> serializer parity are not device acknowledgments. See
+> [docs/PROTOCOL.md](./docs/PROTOCOL.md) for the current evidence boundary.
+
 ## Executive Summary
 
 The complete Weather-Life device protocol has been **successfully reverse-engineered and tested on live hardware**. The device communication is confirmed working end-to-end, from registration handshake through weather data transmission and display updates.

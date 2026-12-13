@@ -917,7 +917,7 @@ The five header-producing selectors use the following byte sources, all packed
 with ten calls to `FUN_0040d340` at width 8:
 
 ```text
-selector 0: converted value at ebp-0x7a4, then table[0..8]
+selector 0: city-name length, then table[0..8]
 selector 1: table[7..16]
 selector 2: table[15..24]
 selector 3: table[23..32]
@@ -2122,9 +2122,9 @@ selector 6 corresponds to a particular LCD slot, that every input edge case
 matches x87 on every host architecture, or that a frame is accepted on hardware.
 No device I/O was performed.
 
-### Current sender regressions (2026-12-05)
+### Sender regressions recorded (2026-12-05)
 
-The implementation has since diverged from the host analysis above.
+At the time of this note, the implementation had diverged from the host analysis above.
 `derive_current_temperature` currently looks for all five inputs in the
 current group, rather than looking for `TEMPH` and `TEMPL` in Day 1.
 `build_header` emits zeros for selectors 0..3 instead of the analyzed city
@@ -2133,6 +2133,30 @@ being refused. These are not established native behavior. The native test
 suite fails at the selector-6 regression vector in `tests/test_native.c`.
 The normal serve loop still refuses type-6 responses because device-to-city
 mapping is unresolved; it does not transmit those constructed frames.
+
+### Sender regression repair and evidence reconciliation (2026-12-13)
+
+The sender regressions above are repaired. Selector 6 now takes `TEMP`, `WS`,
+and `HUM` from the current records and `TEMPH`/`TEMPL` from Day 1, matching the
+native derived-value path. Selectors 0..3 now build the uppercase city header:
+selector 0 uses the city-name length followed by the first nine characters;
+selectors 1..3 use ten-byte windows beginning at offsets 7, 15, and 23.
+Selectors 4 and 7 remain refused because their native inputs include
+stack-dependent values. Selectors above 17 are refused instead of being
+silently remapped to selector 0.
+
+The older “device rejects selector 0” conclusion is not supported. The
+readback value `0x10` in every cell is idle (outer type 0), not a request for
+weather selector 0; corrupt reads and the recurring `0x0b` state are also not
+weather requests. No outer type-6 hardware request has been captured. The
+isolated Wine simulation did validate host-side output parity for its
+synthetic selector 0..3, 6, 8, and 9 cases, but it does not simulate device
+firmware or prove LCD acceptance.
+
+The native unit, CLI argument, and Python suites pass after the repairs. The
+weather sender remains opt-in/refused at the live type-6 boundary until the
+registered device-ID/city-slot association is proven. LCD rendering and icon
+appearance still require controlled observation on the physical display.
 
 ### Read-only REGI observation (2026-12-05)
 

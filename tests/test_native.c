@@ -342,8 +342,11 @@ static int test_weather_sender(void)
     WeatherLegacyRecord current_temp = invalid_weather.current[1];
     invalid_weather.current[1] = invalid_weather.current[6];
     invalid_weather.current[6] = current_temp;
-    ASSERT_INT(WEATHER_SENDER_INVALID_VALUE, weather_sender_build_weather_segment(
+    ASSERT_INT(WEATHER_SENDER_OK, weather_sender_build_weather_segment(
+        6, &parsed, prefix, sizeof(prefix), expected));
+    ASSERT_INT(WEATHER_SENDER_OK, weather_sender_build_weather_segment(
         6, &invalid_weather, prefix, sizeof(prefix), actual));
+    ASSERT_TRUE(memcmp(actual, expected, sizeof(actual)) == 0);
 
     missing_day_weather = parsed;
     missing_day_weather.days[0].day_number = 2;

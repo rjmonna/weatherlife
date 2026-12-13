@@ -16,6 +16,30 @@ transport and registration handshake are known. The weather serializer is a
 separate native bit-packing path and must not be confused with the captured
 registration frames.
 
+### Reconciled request and display status (2026-12-13)
+
+The readback decoder has two levels: outer request types 1, 6, and 8 select
+registration/city, weather, and control paths; a weather selector is decoded
+only inside outer type 6. An all-`0x10` readback is idle (type 0), not a request
+for weather selector 0. No valid outer type-6 hardware request has been
+captured, so repeated idle or periodic responses do not demonstrate that the
+device rejected a selector-0 weather reply.
+
+Static host analysis maps selector 0 to city-name length plus nine uppercase
+city bytes, selectors 1–3 to overlapping city-name windows, selector 6 to
+Day 1, and selectors 8–17 to paired Day 2–6 records. The native host's
+selector 18/19 branches address Day 7, but neither the archive nor parser
+provides that day. Selector 4/7 depend on stack values and remain unsupported
+in the replacement. Isolated Wine simulation matched selected synthetic host
+outputs; it did not emulate the dongle firmware.
+
+Therefore the outstanding questions are device-side: what action elicits a
+valid type-6 request, which fields/icons appear in which LCD positions, and
+whether the device renders the native payload. Successful transport writes,
+host-side Wine parity, and static serializer analysis do not prove LCD
+acceptance. See [REVERSE_ENGINEERING.md](./REVERSE_ENGINEERING.md) for the
+evidence and remaining boundaries.
+
 `onlywell.dll` headless decompilation confirms that this DLL is transport-only:
 `CAL_USB_WRITE` copies the caller's 16-byte payload unchanged, sends an eight-
 byte `USBC` write header through the command HID handle, and sends the payload
